@@ -81,6 +81,7 @@ Holds information to aid in conformance testing for language tags. \[Added 1.2.2
 
 - **regions** Combine this with a list of every region referenced in every tagset to come up with a list of possible regions that are conformant.
 - **scripts** Combine this with a list of every script field in every tagset to come up with a list of possible script subtags that are conformant.
+- **languages** Valid language subtags that do not occur in any tag: collections and deprecated codes with no replacement. Combine this with the language of every tag in every tagset, and the private use range qaa..qtz, to come up with a list of possible language subtags that are conformant.
 
 ### File invariants
 

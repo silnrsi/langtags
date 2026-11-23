@@ -286,17 +286,17 @@ class Regions(DB):
         ''' a region no tagset of the language lists does not resolve '''
         for t in ("en-AQ", "en-GL", "fr-150", "en-419", "xib-ES", "en-Latn-AQ", "ku-Arab-FR"):
             self.assertIsNone(self.get(t), t)
-        self.assertIsNone(self.get("en-FR", matchRegions=False))
-        self.assertIs(self.get("en-FR"), self.get("en"))      # en-US lists FR
+        self.assertIs(self.get("en-FR", matchRegions=False), self.get("en-GB"))   # explicit tag
+        self.assertIs(self.get("en-FR"), self.get("en-GB"))
         self.assertIsNone(self.get("en-AS", matchRegions=False))
         self.assertIs(self.get("en-AS"), self.get("en"))
 
     def test_strange_regions(self):
         ''' private use (AA QM-QZ XA-XZ ZZ), exceptionally reserved (UK EU UN),
             numeric (001 150 419) and Kosovo (XK) '''
-        for t, f in (("sq-XK", "sq-Latn-XK"), ("en-001", "en-Latn-001"), ("es-419", "es-Latn-419"),
+        for t, f in (("sq-XK", "sq-Latn-AL"), ("en-001", "en-Latn-GB"), ("es-419", "es-Latn-419"),
                      ("es-Latn-419", "es-Latn-419"), ("xib-XX", "xib-Zzzz-XX-x-iberian"),
-                     ("en-150", "en-Latn-150"), ("en-001-scouse", "en-Latn-001-scouse")):
+                     ("en-150", "en-Latn-GB"), ("en-001-scouse", "en-Latn-GB-scouse")):
             self.assertEqual(full(self.get(t)), f, t)
         for t in ("en-UK", "en-EU", "en-UN", "en-AA", "en-QM", "en-XA", "en-XK",
                   "en-000", "en-999", "en-840", "es-013"):

@@ -82,6 +82,15 @@ _PREFERRED = {
     "sgn-pt": "psr", "sgn-se": "swl", "sgn-us": "ase", "sgn-za": "sfs",
     "zh-cmn": "cmn", "zh-cmn-hans": "cmn-Hans", "zh-cmn-hant": "cmn-Hant",
     "zh-gan": "gan", "zh-wuu": "wuu"}
+# Every grandfathered tag in the IANA registry, keyed by lower case. RFC 5646 closes
+# this list: it never changes. The irregular ones do not fit the tag grammar.
+_GRANDFATHERED = {t.lower(): t for t in (
+    "art-lojban", "cel-gaulish", "en-GB-oed", "i-ami", "i-bnn", "i-default", "i-enochian",
+    "i-hak", "i-klingon", "i-lux", "i-mingo", "i-navajo", "i-pwn", "i-tao", "i-tay", "i-tsu",
+    "no-bok", "no-nyn", "sgn-BE-FR", "sgn-BE-NL", "sgn-CH-DE", "zh-guoyu", "zh-hakka",
+    "zh-min", "zh-min-nan", "zh-xiang")}
+# The private use language range qaa..qtz (RFC 5646 2.2.1), also fixed
+_PRIVATELANG = re.compile(r"q[a-t][a-z]")
 _REGIONALIAS = {"BU": "MM", "DD": "DE", "FX": "FR", "TP": "TL", "YD": "YE", "ZR": "CD"}
 # UN M.49 codes that are valid BCP 47 region subtags
 _M49 = set("001 002 003 005 009 011 013 014 015 017 018 019 021 029 030 034 035 039 "
@@ -103,6 +112,8 @@ class _Singleton(type):
 class LangTag(namedtuple('LangTag', ['lang', 'script', 'region', 'vars', 'ns'])):
     def __str__(self):
         '''Returns a parsable (by langtag) representation of the language tag.'''
+        if self.lang in _GRANDFATHERED:     # in registry case
+            return _GRANDFATHERED[self.lang]
         res = [self.lang.lower()] if self.lang else []
         if self.script:
             res.append(self.script.title())
@@ -149,7 +160,10 @@ def langtag(s, strict=False):
        lang property. A tag with no language (a bare script or region, as Latn or
        419) is allowed unless strict. A private use only tag (x-foo) is always
        allowed. This may raise a SyntaxError'''
-    bits = str(s).replace('_', '-').lower().split('-')
+    tag = str(s).replace('_', '-').lower()
+    if tag in _GRANDFATHERED:       # the whole tag is the language
+        return LangTag(tag, None, None, None, None)
+    bits = tag.split('-')
     if any(not re.fullmatch(r"[a-z0-9]{1,8}", b) for b in bits):
         raise SyntaxError(f"Malformed language tag {s}")
     curr = 0
@@ -166,9 +180,6 @@ def langtag(s, strict=False):
                 lang += "-" + bits[curr]
                 curr += 1
                 i += 1
-    elif bits[0] == "i" and len(bits) > 1:       # grandfathered i- tags
-        lang = bits[0]
-        curr += 1
 
     # script component
     script = None
@@ -187,6 +198,8 @@ def langtag(s, strict=False):
     while curr < len(bits) and len(bits[curr]) > 1:
         if not re.fullmatch(r"[a-z0-9]{5,8}|\d[a-z0-9]{3}", bits[curr]):
             raise SyntaxError(f"Malformed subtag [{bits[curr]}] in {s}")
+        if bits[curr] in variants:      # BCP47 strictly invalid not ill formed (RFC 5646 2.2.5)
+            raise SyntaxError(f"Repeated variant [{bits[curr]}] in {s}")
         variants.append(bits[curr])
         curr += 1
 
@@ -293,6 +306,11 @@ class LangTags(metaclass=_Singleton):
         if 'conformance' in self._info:
             self._allregions.update(self._info['conformance'].get('regions', []))
             self._allscripts.update(self._info['conformance'].get('scripts', []))
+            # valid language subtags with no tagset: collections, retired codes
+            self._extralangs.update(self._info['conformance'].get('languages', []))
+        # languages the data uses as extlang prefixes (zh in zh-yue, sgn in sgn-ase)
+        self._extlangprefixes = set(l.split("-")[0] for l in self._tags
+                                    if re.fullmatch(r"[a-z]{2,3}-[a-z]{3}", l))
 
     def addSet(self, d):
         '''Adds a TagSet to this collection'''
@@ -332,9 +350,21 @@ class LangTags(metaclass=_Singleton):
             self._regions[r] = rn
 
     def test(self, lt):
-        '''Conformance testing for a language tag'''
-        if lt.lang not in self._tags and lt.lang not in self._extralangs:
-            return False
+        '''Conformance testing for a language tag: True if it is valid BCP 47,
+            whether or not the database has a tagset for it.'''
+        if lt.lang is None:         # only a private use tag (x-foo) is valid
+            return lt.script is None and lt.region is None and lt.vars is None \
+                    and lt.ns is not None and list(lt.ns.keys()) == ['x']
+        if lt.lang in _GRANDFATHERED:
+            return True
+        if lt.lang not in self._tags and lt.lang not in self._extralangs \
+                and not _PRIVATELANG.fullmatch(lt.lang):
+            # prefix-extlang: the extlang is a known language and the data uses the
+            # prefix for extlangs (sgn-yds: yds is listed, sgn-ase is a tag)
+            p, _, e = lt.lang.partition("-")
+            if not e or "-" in e or p not in self._extlangprefixes \
+                    or (e not in self._tags and e not in self._extralangs):
+                return False
         if lt.script is not None and lt.script not in self._allscripts:
             return False
         if lt.region is not None and lt.region not in self._allregions and lt.region not in _M49:
