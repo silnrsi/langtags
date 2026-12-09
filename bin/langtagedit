@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 
-import argparse, json, re, datetime, csv, sys, os
+import argparse, json, re, datetime, csv, sys, os, requests
 from langtag import langtag
 from sldr.iana import Iana
 from dataclasses import dataclass
@@ -113,10 +113,13 @@ class Editor:
         if f is not None:
             if undo and not isundo:
                 self.undos.append(deepcopy(self.ltags))
+            last_clickable = self.output_clickable
             self.output_clickable = False
             res = f(*b) if not getattr(f, 'unparsed', False) else f(cmd)
             if isinstance(res, (list, tuple)):
                 res = "\n".join(res)
+            elif res is None:
+                self.output_clickable = last_clickable
             if undo and not isundo:
                 self.history.append((cmd, res, self.output_clickable))
         return res
@@ -204,15 +207,20 @@ class Editor:
             res.append(msg)
         return "\n".join(res)
 
-    def _iso639map(self):
+    def _iso639map(self, primary=True):
         ''' returns map of iso639 to tag '''
         res = {}
+        def _add(l, v):
+            if l not in res or len(res[l]) > len(v):
+                res[l] = v
         for t in self.ltags:
             if 'iso639_3' in t:
-                res[t['iso639_3']] = t['tag']
+                _add(t['iso639_3'], t['tag'])
             elif 'iso639_3extra' in t:
                 for k in t['iso639_3extra']:
-                    res[k] = t['tag']
+                    _add(k, t['tag'])
+        if 'twi' not in res:
+            res['twi'] = "ak"       # for ROLV
         return res
 
     def _duplicate_check(self):
@@ -343,11 +351,13 @@ class Editor:
                 lnames = [x.name for x in v if getattr(x, 'name', '')]
                 if lnames != e.get('localnames', []):
                     resl += " localnames"
-                e['localnames'] = lnames
+                if len(lnames):
+                    e['localnames'] = lnames
                 rnames = [x.roman for x in v if getattr(x, 'roman', '')]
                 if rnames != e.get('latnnames', []):
                     resl += " latin names"
-                e['latnnames'] = rnames
+                if len(rnames):
+                    e['latnnames'] = rnames
                 if " " in resl:
                     res.append(resl)
         self.output_clickable = True
@@ -398,14 +408,25 @@ class Editor:
         self.ui.reset_progress()
         return res
 
-    def updaterolv(self, path, *a):
-        ''' updaterolv path\tUpdate ROLV codes from rolv.json '''
-        i6map = self._iso639map()
-        rods = set([t['rod'] for t in self.ltags if 'rod' in t])
-        if not os.path.exists(path):
+    def updaterolv(self, path=None, *a):
+        ''' updaterolv [path]\tUpdate ROLV codes from rolv.json '''
+        if path is None:
+            url = "https://gql.globalrecordings.net/graphql/"
+            headers = {"Content-Type": "application/json"}
+            query = "{ROLVCodes{LanguageCode,LanguageName,ROLVCode,LanguageTag,VarietyName,CountryCode,LocationName}}"
+            try:
+                response = requests.post(url, json={"query": query}, headers=headers)
+                response.raise_for_status()
+                rdat = response.json()
+            except requests.exceptions.RequestException as e:
+                return [f"HTTP request failed: {e}"]
+        elif not os.path.exists(path):
             return [f"Can't open {path}"]
-        with open(path, encoding="utf-8") as inf:
-            rdat = json.load(inf)
+        else:
+            with open(path, encoding="utf-8") as inf:
+                rdat = json.load(inf)
+        i6map = self._iso639map()
+        rods = {t['rod']: t for t in self.ltags if 'rod' in t}
         missing = []
         count = 0
         res = []
@@ -413,25 +434,36 @@ class Editor:
         for r in rdat['data']['ROLVCodes']:
             c = r['ROLVCode']
             self.ui.advance_progress()
-            if str(c) in rods:
-                continue
             region = r['CountryCode']
             l = r['LanguageCode']
             lang = i6map.get(l, l)
+            lt = langtag(lang)
+            if region is not None:
+                lt = lt.copy(region=region)
             tset = None
-            ts = self._find(lang, nore=True)
+            ts = self._find(str(lt), nore=True)
+            failed = False
             if len(ts) == 2 and ts[0] is None:
-                res.append(ts[1])
+                failed = True
+            if failed and region is not None:
+                failed = False
+                lt1 = lt.copy(region=None)
+                ts = self._find(str(lt1), nore=True)
+                if len(ts) == 2 and ts[0] is None:
+                    failed = True
+                elif len(ts):
+                    tset = self.ltags[ts[0]]
+                    for i in ts:
+                        t = self.ltags[i]
+                        if region is not None and region in t.get('regions', []):
+                            tset = t
+                            break
+                else:
+                    failed = True
+                    lt = lt1
+            if failed:
+                res.append(f"{lt} Not found for rolv={c}")
                 continue
-            for i in ts:
-                if i is None:
-                    continue
-                t = self.ltags[i]
-                if region is None and t['tag'] == lang:
-                    tset = t
-                    break
-                elif region is not None and region in t.get('regions', []):
-                    tset = t
             if tset is None:
                 if not len(ts):
                     missing.append((c, l))
@@ -441,9 +473,21 @@ class Editor:
             if str(c) not in rolv:
                 rolv.append(str(c))
                 count += 1
+            if str(c) in rods:
+                t = rods[str(c)]
+                v = r['VarietyName']
+                if 'rolv' in t:
+                    del t['rolv']
+                if t.get('name', None) == tset.get('name', None) or t.get('name', None) != v:
+                    n = t.get('name', None)
+                    if n and n not in t.get('names', []):
+                        t['names'] = sorted(t.get('names', []) + [n])
+                    t['name'] = v
+                    res.append(f"{t['full']} {v}")
         res.append(f"{count} codes added")
         for m in missing:
             res.append(f"Missing entry for {m[1]} with rolv {m[0]}")
+        self.output_clickable = True
         self.ui.reset_progress()
         return res
 
@@ -466,6 +510,8 @@ class Editor:
                 ts = self._find(f"{l}-{rdr['CountryID']}")
                 allts.extend(ts)
                 for t in [self.ltags[x] for x in ts]:
+                    if 'rod' in t and len(ts) > 1:          # skip if the name came from ROLV
+                        continue
                     if rdr['NameType'] == "L":
                         allname[t['full']] = t['name']
                         allnames[t['full']] = t.get('names', [])
@@ -858,7 +904,7 @@ def createTUI():
             cmd_text = self.command_input.text
             output = self.dm._run(cmd_text)
 
-            if output != "--UNDO--":
+            if output is not None and output != "--UNDO--":
                 self.results_area.text = output or ""
             self.editor.text = self.dm._get_text()
             self.history_display.text = "\n".join([c[0] for c in self.dm.history])
@@ -993,6 +1039,8 @@ def createTkUI():
             self.bind("<Control-d>", lambda e: self.quit())
             self.bind("<Tab>", self._focus_next)
 
+            self.after_idle(self.command_input.focus_set)
+
         # =========================
         # BEHAVIOUR
         # =========================
@@ -1054,7 +1102,7 @@ def createTkUI():
             cmd_text = self.command_input.get()
             output = self.dm._run(cmd_text)
 
-            if output != "--UNDO--":
+            if output is not None and output != "--UNDO--":
                 self.results_area.delete("1.0", "end")
                 self.results_area.insert("1.0", output or "")
 

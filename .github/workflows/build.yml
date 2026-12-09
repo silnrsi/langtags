@@ -34,7 +34,7 @@ jobs:
       with:
         name: langtags
         path: |
-          pub/**
+          pub/langtags.*
 
   test:
     needs: build

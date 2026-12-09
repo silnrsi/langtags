@@ -45,26 +45,44 @@ try:
 except NameError:
     FileNotFoundError = IOError
 
-# 10 means infinity
-variantorders = {"1994": 3, "alalc97": 10, "biske": 2, "fonipa": 10, "fonkirsh": 10,
-    "fonnapa": 10, "fonupa": 10, "fonxsamp": 10, "grclass": 2, "grital": 2,
-    "grmistr": 2, "heploc": 2, "lipaw": 2, "njiva": 2, "osojs": 2, "simple": 10,
-    "solba": 2}
+_dirlists = {}
+def _dirlist(d):
+    '''Returns a cached {lowercase name: name} of the files in directory d.
+        LDML file names differ in case (be_TARASK.xml).'''
+    if d not in _dirlists:
+        try:
+            _dirlists[d] = {f.lower(): f for f in os.listdir(d)}
+        except OSError:
+            _dirlists[d] = {}
+    return _dirlists[d]
+
+def _ldmlname(t):
+    '''Returns the LDML file name for LangTag t, in CLDR case: en_Latn_GB,
+        be_TARASK, eka_Latn_NG_x_ekajuk.'''
+    parts = str(t).split("-")
+    vs = set(t.vars or [])
+    for i, p in enumerate(parts):
+        if len(p) == 1:
+            break           # extensions and private use keep their case
+        if i > 0 and p in vs:
+            parts[i] = p.upper()
+    return "_".join(parts) + ".xml"
 
 class _Singleton(type):
     '''Manage singletons by fname parameter'''
     _instances = {}
 
     def __call__(cls, *args, **kwargs):
-        fname = kwargs.get('fname', None)
-        if fname not in cls._instances:
-            cls._instances[fname] = super(_Singleton, cls).__call__(*args, **kwargs)
-        return cls._instances[fname]
+        key = tuple(str(kwargs[k]) if kwargs.get(k, None) is not None else None
+                        for k in ('fname', 'useurl', 'cachedprefix'))
+        if key not in cls._instances:
+            cls._instances[key] = super(_Singleton, cls).__call__(*args, **kwargs)
+        return cls._instances[key]
 
 class LangTag(namedtuple('LangTag', ['lang', 'script', 'region', 'vars', 'ns'])):
     def __str__(self):
         '''Returns a parsable (by langtag) representation of the language tag.'''
-        res = [(self.lang or "").lower()]
+        res = [self.lang.lower()] if self.lang else []
         if self.script:
             res.append(self.script.title())
         if self.region:
@@ -72,7 +90,7 @@ class LangTag(namedtuple('LangTag', ['lang', 'script', 'region', 'vars', 'ns']))
         if self.vars:
             res.extend([x.lower() for x in self.vars])
         if self.ns:
-            for k in sorted(self.ns.keys()):
+            for k in sorted(self.ns.keys(), key=lambda x: (x == "x", x)):   # x- is always last
                 res.extend([k.lower()] + self.ns[k])
         return "-".join(res)
 
@@ -80,12 +98,17 @@ class LangTag(namedtuple('LangTag', ['lang', 'script', 'region', 'vars', 'ns']))
         return hash(str(self))
 
     def matched(self, l):
-        '''Is this langtag matched by l in that l may be less specified than this?'''
-        for i in range(len(self)):
-            if l[i] is None:
-                continue
-            if self[i] != l[i]:
+        '''Is this langtag matched by l in that l may be less specified than this?
+            Variants in l must be a subset of ours (in any order). Each extension
+            in l must be in ours with the same subtags.'''
+        for a in ('lang', 'script', 'region'):
+            v = getattr(l, a)
+            if v is not None and v != getattr(self, a):
                 return False
+        if l.vars and not set(l.vars) <= set(self.vars or []):
+            return False
+        if l.ns and any((self.ns or {}).get(k, None) != v for k, v in l.ns.items()):
+            return False
         return True
 
     def test(self, fname=None, **kw):
@@ -103,63 +126,66 @@ def langtag(s):
     '''Parses string to make a LangTag named tuple with properties: lang, script,
        region, vars, ns. Extlangs result in the ext-lang being stored in the
        lang property. This may raise a SyntaxError'''
-    bits = str(s).replace('_', '-').split('-')
+    bits = str(s).replace('_', '-').lower().split('-')
+    if any(not re.fullmatch(r"[a-z0-9]{1,8}", b) for b in bits):
+        raise SyntaxError(f"Malformed language tag {s}")
     curr = 0
 
-    # lang component
+    # lang component. A missing lang is allowed (e.g. a bare script or region)
     lang = None
-    if 1 < len(bits[curr]) < 4 or (bits[curr] in "ix" and len(bits) > 1):    # 4-8 is valid but not assigned yet
-        lang = bits[curr].lower()
+    if re.fullmatch(r"[a-z]{2,3}|[a-z]{5,8}", bits[0]):
+        lang = bits[0]
         curr += 1
-    if curr >= len(bits): return LangTag(lang, None, None, None, None)
-
-    # extlangs
-    i = 0
-    if lang is not None and len(lang) < 4 and i < 3:
-        while len(bits[curr]) == 3 and not re.match(r"\d{3}", bits[curr]):
-            lang += "-" + bits[curr]
-            curr += 1
-            i += 1
-            if curr >= len(bits): return LangTag(lang, None, None, None, None)
+        # up to 3 extlangs, only after a 2-3 letter language
+        if len(lang) < 4:
+            i = 0
+            while i < 3 and curr < len(bits) and re.fullmatch(r"[a-z]{3}", bits[curr]):
+                lang += "-" + bits[curr]
+                curr += 1
+                i += 1
+    elif bits[0] == "i" and len(bits) > 1:       # grandfathered i- tags
+        lang = bits[0]
+        curr += 1
 
     # script component
     script = None
-    if len(bits[curr]) == 4:
+    if curr < len(bits) and re.fullmatch(r"[a-z]{4}", bits[curr]):
         script = bits[curr].title()
         curr += 1
-    if curr >= len(bits):
-        return LangTag(lang, script, None, None, None)
 
     # region component
     region = None
-    if 1 < len(bits[curr]) < 4:
+    if curr < len(bits) and re.fullmatch(r"[a-z]{2}|\d{3}", bits[curr]):
         region = bits[curr].upper()
         curr += 1
-    if curr >= len(bits):
-        if not re.match(r"^([A-Z]{2}|\d{3})$", region):
-                raise SyntaxError(f"Malformed region [{region}] in {s}")
-        return LangTag(lang, script, region, None, None)
 
-    # variants and extensions
-    ns = ''
-    extensions = {}
+    # variants
     variants = []
-    while curr < len(bits):
-        if len(bits[curr]) == 1:
-            ns = bits[curr].lower()
-            extensions[ns] = []
-        elif ns == '':
-            if 4 < len(bits[curr]) < 9 or re.match(r"\d[a-z]{3}", bits[curr].lower()):
-                variants.append(bits[curr].lower())
-            else:
-                raise SyntaxError(f"Malformed variant [{bits[curr]}] in {s}")
-        elif 1 < len(bits[curr]) < 9 or ns == "x" and len(bits[curr]) == 1:
-            extensions[ns].append(bits[curr].lower())
-        else:
-            raise SyntaxError(f"Malformed extension [{bits[curr]}] in {ns}- in {s}")
+    while curr < len(bits) and len(bits[curr]) > 1:
+        if not re.fullmatch(r"[a-z0-9]{5,8}|\d[a-z0-9]{3}", bits[curr]):
+            raise SyntaxError(f"Malformed subtag [{bits[curr]}] in {s}")
+        variants.append(bits[curr])
         curr += 1
-    if curr != len(bits):
-        raise SyntaxError(f"Malformed tag with remaining [{'-'.join(bits[curr:])}] in {s}")
+
+    # extensions and private use. Everything after x- is private use.
+    extensions = {}
+    while curr < len(bits):
+        ns = bits[curr]
+        if ns in extensions:
+            raise SyntaxError(f"Repeated extension [{ns}] in {s}")
+        curr += 1
+        start = curr
+        if ns == "x":
+            curr = len(bits)
+        else:
+            while curr < len(bits) and len(bits[curr]) > 1:
+                curr += 1
+        if curr == start:
+            raise SyntaxError(f"Empty extension [{ns}] in {s}")
+        extensions[ns] = bits[start:curr]
+
+    if lang is None and script is None and region is None and not variants and 'x' not in extensions:
+        raise SyntaxError(f"Malformed language tag {s}")
     return LangTag(lang, script, region, (variants if len(variants) else None),
                     (extensions if len(extensions) else None))
 
@@ -168,11 +194,11 @@ class LangTags(metaclass=_Singleton):
     ''' Collection of TagSets searchable from a language tag string.
 
         Attributes:
-            matchRegions: if True, matches a tag against all the regions
+            matchRegions: if True (default), matches a tag against all the regions
                           in the tagset. Otherwise only match against the
                           explicit tags in the tagset.'''
 
-    matchRegions = False
+    matchRegions = True
 
     def __init__(self, fname=None, useurl=None, cachedprefix=None, **kw):
         '''fname is an optional langtags.json file'''
@@ -184,6 +210,14 @@ class LangTags(metaclass=_Singleton):
         self._allregions = set()
         self._allvariants = set()
         self._extralangs = set()
+        self._xvals = set()        # (lang, x- subtags) used by some tagset
+        self._bylang = {}       # lang -> list of tagsets, for region resolution
+        self._phoncache = {}    # (base, variants) -> phonetic tagset
+        self._langalias = {}    # language subtag -> language of the tagset using it
+        self._rods = {}         # ROLV code -> tagsets with that rod (dialect tagsets)
+        self._rolvs = {}        # ROLV code -> tagsets listing it in rolv (parents)
+        self._hiscache = {}     # (parent, ROLV code) -> synthesised dialect tagset
+        self._varcache = {}     # (tag, use639, matchRegions) -> derived tagset or None
         inf = None
 
         if fname is None:
@@ -211,8 +245,12 @@ class LangTags(metaclass=_Singleton):
             except FileNotFoundError:
                 inf = open_through_cache()
         if inf is not None:
-            json.load(inf, object_hook=self.addSet)
+            for d in json.load(inf):
+                self.addSet(d)
             inf.close()
+            # languages used in tags that have no tagset of their own
+            self._extralangs = set(l.lang for ts in self._tags.values()
+                                    for l in ts.allTags(use639=False)) - set(self._tags.keys())
         else:
             raise IOError("Unable to load {}".format(fname))
         if 'conformance' in self._info:
@@ -222,20 +260,28 @@ class LangTags(metaclass=_Singleton):
     def addSet(self, d):
         '''Adds a TagSet to this collection'''
         t = d.get('tag', '')
-        self._allvariants.update(d.get('variants', []))
+        for k in ('variants', 'svariants'):
+            self._allvariants.update(s for v in d.get(k, []) for s in v.split('-'))
         if t.startswith("_"):
             self._info[t[1:]] = d
         elif t != "":
             s = TagSet(**d)
+            for l in s.allTags():
+                if l.ns and 'x' in l.ns:
+                    self._xvals.add((l.lang, tuple(l.ns['x'])))
+            self._bylang.setdefault(s.full.lang, []).append(s)
+            for c in str(d.get('rod', '')).split():
+                if c.isdigit():
+                    self._rods.setdefault(int(c), []).append(s)
+            for c in d.get('rolv', []):
+                if c.isdigit():
+                    self._rolvs.setdefault(int(c), []).append(s)
+            for l in s.allTags(use639=False):
+                self._langalias.setdefault(l.lang, s.full.lang)
             for l in s.allTags(use639=False):
                 self._tags[str(l).lower()] = s
                 if l.vars:
                     self._allvariants.update(l.vars)
-            for l in s.allTags(use639=False):
-                if l.lang not in self._tags:
-                    self._extralangs.add(l.lang)
-                else:
-                    self._extralangs.discard(l.lang)
             if 'iso639_3' in d and d['iso639_3'] != s.lang:
                 for l in s.allTags():
                     ll = l._replace(lang=d['iso639_3'])
@@ -268,62 +314,216 @@ class LangTags(metaclass=_Singleton):
         '''Return the name of a region code'''
         return self._regions.get(reg, "")
 
-    def _getwithvars(self, l, vs, use639=False):
-        '''Given a langtag and list of variants, create a new tagset corresponding
-            to the variant list if not already covered by this tagset'''
-        t = [v for v in l.vars if v not in vs]
-        if len(t) != len(vs):
-            lv = l._replace(vars=t)
-            res = self._tags.get(str(lv).lower(), None)
-            from639 = False
-            if use639 and res is None:
-                res = self._iso639s.get(str(lv).lower(), None)
-                from639 = True
-            if res is not None:
-                tsv = res._make_variant([v for v in l.vars if v in vs])
-                for l in tsv.allTags():
-                    if from639:
-                        self._iso639s[l] = tsv
-                    else:
-                        self._tags[l] = tsv
-                return tsv
-        return None
+    def _varslots(self, base, vs):
+        '''Checks the variants vs against the base tagset and returns them in
+            canonical order: language variant, then script or phonetic variant,
+            then general purpose (global) variant. The order of vs does not matter.
+            Also returns the set of slots used (0 variant, 1 svariant, 2 phonetic).
+            Returns None if a variant is not allowed for base, there is more than one
+            (s)variant or phonetic variant, or an svariant is used with a phonetic
+            variant (a phonetic variant is its own script and orthography).
+            A hyphenated entry, such as hepburn-heploc, is a compound variant whose
+            subtags count as one variant.'''
+        gvar = self._info.get('globalvar', {}).get('variants', [])
+        pvar = self._info.get('phonvar', {}).get('variants', [])
+        # (subtags, slot, order) where order places global variants last
+        entries = [(e.split('-'), slot, slot) for slot, k in ((0, 'variants'), (1, 'svariants'))
+                        for e in (getattr(base, k, None) or [])]
+        entries += [([v], 0, 3) for v in gvar] + [([v], 2, 2) for v in pvar]
+        entries.sort(key=lambda x: -len(x[0]))      # longest compound first
+        rest = list(vs)
+        slots = ([], [], [])
+        for e, slot, order in entries:
+            if all(s in rest for s in e):
+                slots[slot].append((order, e))
+                for s in e:
+                    rest.remove(s)
+        if rest or any(len(x) > 1 for x in slots) or (slots[1] and slots[2]):
+            return None
+        return [s for o, e in sorted(sum(slots, [])) for s in e], {i for i, x in enumerate(slots) if x}
 
-    def get(self, ltname, default=None, use639=False, **kw):
-        '''Looks up a langtag string returning a TagSet or returns default [None].'''
+    def get(self, ltname, default=None, use639=False, matchRegions=None, strict=False, **kw):
+        '''Looks up a langtag string returning a TagSet or returns default [None].
+            matchRegions overrides the matchRegions attribute for this lookup.
+            Private use that is not recognised (an unknown x- value, or an x-HIS
+            dialect code unknown for the language or ambiguous) is ignored, as
+            RFC 4647 advises, unless strict is set, when the lookup fails.
+            Extensions such as -t- and -u- are always ignored.'''
+        if matchRegions is None:
+            matchRegions = self.matchRegions
         s = str(ltname).lower()
         if s in self._tags:
             return self._tags[s]
         if use639 and s in self._iso639s:
             return self._iso639s[s]
-        l = langtag(s)
-        if l.lang is None:
-            return default
-        if l.vars is not None:
-            gvar = self._info.get('globalvar', {}).get('variants', [])
-            res = self._getwithvars(l, gvar, use639=use639)
-            if res is not None:
-                return res
-            if l.script is None or l.script == "Latn":
-                pvar = self._info.get('phonvar', {}).get('variants', [])
-                for a in (pvar, pvar + gvar):
-                    if l.script != "Latn":
-                        res = self._getwithvars(l._replace(script="Latn"), a, use639=use639)
-                        if res is not None:
-                            return res
-                    res = self._getwithvars(l, a, use639=use639)
-                    if res is not None:
-                        if l.script != "Latn":
-                            return res.newFull(res.full._replace(script="Latn"))
-                        else:
-                            return res
-        if self.matchRegions and l.region is not None:
-            lr = l._replace(region = None)
-            res = self.get(str(lr), None, use639=use639)
-            if res is not None:
-                if l.region in res.regions or l.region == res.region:
+        ckey = (s, bool(use639), bool(matchRegions), bool(strict))
+        res = self._varcache.get(ckey, None)
+        if res is None:
+            res = self._derive(s, use639, matchRegions, strict)
+            if res is None:
+                return default
+            # only cache hits, so junk queries don't grow it. Cache every tag of the
+            # result so that each tag in a returned set looks up to the same object.
+            self._varcache[ckey] = res
+            for t in res.allTags(use639=False):
+                self._varcache.setdefault((str(t).lower(),) + ckey[1:], res)
+        return res
+
+    def _lookupbase(self, l, use639, matchRegions):
+        '''Finds a stored tagset for LangTag l. When matchRegions is set, a tag
+            with a region R that is not stored resolves to: the tagset for l
+            without its region, if that lists R; else, if l has no script, the
+            only tagset of the language (any script) with the same variants and
+            x- that lists R. Several such tagsets is a data error: None.'''
+        s = str(l).lower()
+        res = self._tags.get(s, None)
+        if res is None and use639:
+            res = self._iso639s.get(s, None)
+        if res is not None or not matchRegions or l.region is None:
+            return res
+        r = l.region
+        res = self._lookupbase(l._replace(region=None), use639, False)
+        if res is not None and (r == res.region or r in res.regions):
+            return res
+        if l.script is not None:
+            return None
+        x = (l.ns or {}).get('x')
+        cands = [t for t in self._bylang.get(l.lang, [])
+                    if (r == t.region or r in t.regions)
+                        and (t.full.vars or None) == (l.vars or None)
+                        and (t.full.ns or {}).get('x') == x]
+        return cands[0] if len(cands) == 1 else None
+
+    def _rolvlookup(self, l, n, use639, matchRegions, strict):
+        '''Finds the tagset for l whose private use is x-HIS<n>, a Registry of
+            Language Variants code: the dialect tagset with that rod, else the
+            tagset listing n in its rolv (a dialect using its parent's
+            orthography), from which a dialect tagset with x-HIS<n> is synthesised.
+            The script, region and variants of l are kept. Returns None if n is
+            unknown for the language or ambiguous.'''
+        lang = self._langalias.get(l.lang, l.lang)
+        for idx in (self._rods, self._rolvs):
+            cands = [t for t in idx.get(n, []) if t.full.lang == lang]
+            if l.script is not None:
+                cands = [t for t in cands if t.script == l.script]
+            if l.region is not None:
+                cands = [t for t in cands if l.region == t.region or l.region in t.regions]
+            if len(cands) > 1:
+                # prefer the language's default tagset, else its default script
+                d = self._lookupbase(l._replace(script=None, region=None, vars=None, ns=None), use639, False)
+                if d in cands:
+                    cands = [d]
+                elif d is not None:
+                    cands = [t for t in cands if t.script == d.script] or cands
+            if len(cands) > 1:
+                return None         # ambiguous
+            if cands:
+                t = cands[0]
+                vs = (t.full.vars or []) + [v for v in (l.vars or []) if v not in (t.full.vars or [])]
+                q = t.full._replace(region=l.region or t.full.region, vars=vs or None)
+                res = self.get(str(q), None, use639=use639, matchRegions=matchRegions, strict=strict)
+                if res is None or idx is self._rods:
                     return res
-        return default
+                key = (id(res), n)      # one object per dialect
+                if key not in self._hiscache:
+                    self._hiscache[key] = res._make_dialect(n)
+                return self._hiscache[key]
+        return None
+
+    def _derive(self, s, use639, matchRegions, strict=False):
+        '''Finds a tagset for a tag not directly in the database, by removing
+            variants or regions. Returns None if not found.'''
+        try:
+            l = langtag(s)
+        except SyntaxError:
+            return None
+        if l.lang is None:
+            return None
+        if l.ns:
+            x = l.ns.get('x', [])
+            m = re.fullmatch(r"his(\d{1,5})", x[0]) if x else None
+            if m is not None:       # x-HIS<n>: a Registry of Language Variants dialect code
+                res = None if strict and len(x) > 1 else \
+                        self._rolvlookup(l._replace(ns=None), int(m.group(1)), use639, matchRegions, strict)
+                if res is not None or strict:
+                    return res
+                n = int(m.group(1))
+                if n in self._rods or n in self._rolvs:
+                    return None     # another language's (or an ambiguous) code is always an error
+            # Extensions and unrecognised private use do not select a tagset
+            # (RFC 4647 4.1). Keep the longest recognised x- prefix, if any.
+            while x and (l.lang, tuple(x)) not in self._xvals:
+                x = x[:-1]
+            if strict and x != l.ns.get('x', []):
+                return None
+            ns = {'x': list(x)} if x else None
+            if ns != l.ns:
+                return self.get(str(l._replace(ns=ns)), None, use639=use639, matchRegions=matchRegions, strict=strict)
+        if l.vars is None:
+            return self._lookupbase(l, use639, matchRegions)
+        pvar = self._info.get('phonvar', {}).get('variants', [])
+        isphon = any(v in pvar for v in l.vars)
+        if isphon and l.script not in (None, "Latn"):
+            return None         # a phonetic variant implies Latn
+        res = self._lookupbase(l, use639, matchRegions)     # e.g. ca-AD-valencia by region
+        if res is not None:
+            return res
+        # Check the variants against the base tagset. Only ca-valencia and sl-rozaj
+        # are stored variant tagsets, so at most one variant is kept in the base.
+        for keep in [None] + [[v] for v in l.vars]:
+            rest = [v for v in l.vars if keep is None or v not in keep]
+            lk = l._replace(vars=keep)
+            if isphon:
+                res = self._phonetic(lk, rest, use639)
+                if res is not None:
+                    return res
+                continue
+            base = self._lookupbase(lk, use639, matchRegions)
+            vs = None if base is None else self._varslots(base, rest)
+            if vs is not None:
+                return base._make_variant(*vs)
+        return None
+
+    def _phongroup(self, l, use639):
+        '''Returns the tagsets of the language and dialect of l (its language,
+            stored variants and x-), whatever their script and region. The bare tag
+            may be stored in a tagset with a dialect (onw is onw-Copt-SD-x-olnubian)
+            and the language may be an alias used in another tagset (emk in man).'''
+        b = str(l._replace(script=None, region=None)).lower()
+        ts = self._tags.get(b, None) or (self._iso639s.get(b, None) if use639 else None)
+        if ts is not None:
+            lang, vs, x = ts.full.lang, ts.full.vars, (ts.full.ns or {}).get('x')
+        else:
+            lang, vs, x = self._langalias.get(l.lang, l.lang), l.vars, (l.ns or {}).get('x')
+        return [t for t in self._bylang.get(lang, [])
+                    if (t.full.vars or None) == (vs or None) and (t.full.ns or {}).get('x') == x]
+
+    def _phonetic(self, l, vs, use639):
+        '''Returns the phonetic tagset for l (without its phonetic variant) with
+            the variants vs. Its base is the one tagset of the language and dialect
+            without nophonvars, in Latin script. The set covers every region of the
+            language and dialect, since a phonetic variant is about the language,
+            not the locale.'''
+        group = self._phongroup(l, use639)
+        free = [t for t in group if not getattr(t, 'nophonvars', False)]
+        if len(free) != 1:
+            return None         # data error if more than one
+        base = free[0]
+        vs = self._varslots(base, vs)
+        if vs is None:
+            return None
+        vs, used = vs
+        regions = set()
+        for t in group:
+            regions.update(t.regions)
+            regions.add(t.region)
+        key = (id(base), tuple(vs))     # one object per phonetic set
+        res = self._phoncache.get(key, None)
+        if res is None:
+            res = self._phoncache[key] = base._make_phonetic(vs, used, regions)
+        if l.region is not None and l.region != res.region and l.region not in res.regions:
+            return None
+        return res
 
     def __getitem__(self, s):
         '''Implements aTag[s] using get(). Raises KeyError if the tag is missing.'''
@@ -344,12 +544,11 @@ def lookup(lt, default=None, fname=None, matchRegions=True, **kw):
             fname:          A specific language tags json databse to load
             matchRegions:   If True, lookup will match a language tag with a region
                             to a TagSet if the region is in the list of extra
-                            regions in the TagSet. Default, false, is to only
+                            regions in the TagSet. Default True. If False only
                             match against the explicit tags in the tagset.
             use639          If True, also match against iso639-3 codes not in BCP47.'''
     lts = LangTags(fname=fname, **kw)
-    lts.matchRegions = matchRegions
-    res = lts.get(str(lt), default=default, **kw)
+    res = lts.get(str(lt), default=default, matchRegions=matchRegions, **kw)
     if res is None:
         raise KeyError(lt)
     return res
@@ -383,10 +582,9 @@ class TagSet:
                 k = "_" + k
             setattr(self, k, v)
             self._allkeys.append(k)
-        for k in ('tag', 'full'):
-            v = getattr(self, k, "")
-            l = langtag(v)
-            setattr(self, k, l)
+        self.tag = langtag(getattr(self, 'tag', ""))
+        full = getattr(self, 'full', None)
+        self.full = langtag(full) if full else self.tag
         self.tags = [langtag(s) for s in self.tags]
 
     def __str__(self):
@@ -401,7 +599,7 @@ class TagSet:
         return hash(self.tag) + hash(self.full)
 
     def _full(self):
-        return self.full or self.tag
+        return self.full
 
     @property
     def lang(self):
@@ -442,8 +640,50 @@ class TagSet:
             res += "_" + self.full.script.title()
         return res + ".xml"
 
-    def __cmp__(self, other):
-        return cmp(str(self), str(other))
+    def sldrFile(self, ltag=None, path=None, exists=None):
+        ''' Returns the LDML file for a locale of this tagset. ltag is the tag that
+            was looked up (e.g. en-BM, which gives the en-GB tagset); its region
+            selects the locale. Without a way to test which files exist, only the
+            tagset's base locale file name can be known (en_GB.xml), or None if it
+            has no SLDR data. Otherwise returns the first existing file for: the
+            requested locale, then the tagset's base locale, then (for a
+            synthesised variant set) its base tagset's.
+                path    the root of an SLDR tree (files under initial letter
+                        directories) or a CLDR main directory. Returns a path.
+                exists  a function called with a candidate file name, such as
+                        en_BM.xml or be_TARASK.xml (CLDR case), returning True if
+                        it exists. Returns that name. '''
+        base = getattr(self, '_base', None)
+        if path is not None:
+            def found(n):
+                for d in (os.path.join(path, n[0].lower()), path):
+                    f = _dirlist(d).get(n.lower(), None)
+                    if f is not None:
+                        return os.path.join(d, f)
+        elif exists is not None:
+            def found(n):
+                return n if exists(n) else None
+        elif base is not None:
+            return base.sldrFile(ltag)
+        else:
+            return self.asSldr() if getattr(self, 'sldr', False) else None
+        if isinstance(ltag, str):
+            ltag = langtag(ltag)
+        forms = sorted(set([self.tag, self.full] + self.tags), key=lambda t: (len(str(t)), str(t)))
+        names = []
+        if ltag is not None and ltag.region is not None:
+            names += [t._replace(region=ltag.region) for t in forms]
+        names += forms
+        for n in names:
+            f = found(_ldmlname(n))
+            if f is not None:
+                return f
+        if base is not None:
+            return base.sldrFile(ltag, path, exists)
+        return None
+
+    def __lt__(self, other):
+        return str(self) < str(other)
 
     def asdict(self, format=None, **kw):
         '''Returns all data properties as a dict. Set format to process each element.
@@ -480,17 +720,14 @@ class TagSet:
             specified than this tagset.'''
         if self.full.matched(l):
             return True
-        for s in getattr(self, 'tags', []):
-            t = langtag(s)
-            if t.matched(l):
-                return True
-        return False
+        return any(t.matched(l) for t in self.tags)
 
     def match639(self, l):
         '''Test this langtag against the iso639_3 field for language'''
         if l.lang == getattr(self, '_iso639_3', ""):
             t = l._replace(lang=self.tag.lang)
             return self.matched(t)
+        return False
 
     def allTags(self, use639=True):
         '''Returns a list of all the LangTags in this set, as LangTag objects.
@@ -505,23 +742,87 @@ class TagSet:
                 res.extend([l._replace(lang=i639) for l in res])
         return res
 
-    def _make_variant(self, vs):
-        '''Return a copy tagset changing all tags to add the variants vs.'''
-        def varsort(v):
-            return variantorders.get(v, 0)
+    def _synthesised(self, d, vs, used, script=None):
+        '''Adjusts the fields of a set synthesised from this one with variants vs
+            using the given slots: windows gains the variants (and script),
+            sldr is unknown so False, and a used slot no longer offers variants.
+            A set with an svariant or phonetic variant cannot take a phonetic variant.'''
+        w = langtag(self.windows)
+        d['windows'] = str(w._replace(script=script or w.script, vars=(w.vars or []) + list(vs)))
+        d['sldr'] = False
+        if 0 in used:
+            d.pop('variants', None)
+        if 1 in used or 2 in used:
+            d.pop('svariants', None)
+            d['nophonvars'] = True
+        res = TagSet(**d)
+        if not 2 in used:
+            res._base = self    # a variant's locale data falls back to its base
+        return res
+
+    def _make_dialect(self, n):
+        '''Return a dialect tagset based on this one for the ROLV code n, with
+            x-HIS<n> (five digits) added to its tags. The dialect uses this
+            tagset's orthography, so its locale data falls back to this one.'''
+        d = dict([(k, getattr(self, k, None)) for k in self._allkeys])
+        code = "{:05d}".format(n)
+        def dial(t):
+            ns = dict(t.ns or {})
+            ns['x'] = list(ns.get('x', [])) + ['his' + code]
+            return t._replace(ns=ns)
+        for k in ('tag', 'full'):
+            d[k] = dial(d[k])
+        d['tags'] = [dial(t) for t in self.tags]
+        d['windows'] = str(dial(langtag(self.windows)))
+        d['sldr'] = False
+        d['rod'] = code
+        d.pop('rolv', None)
+        res = TagSet(**d)
+        res._base = self
+        return res
+
+    def _make_variant(self, vs, used):
+        '''Return a copy tagset changing all tags to add the variants vs, which
+            use the given slots.'''
         d = dict([(k, getattr(self, k, None)) for k in self._allkeys])
         for k in ('tag', 'full'):
             if k in d:
-                l = d[k]._replace(vars=sorted((d[k].vars or []) + vs, key=varsort))
-                d[k] = l
-        d['tags'] = [t._replace(vars=sorted((t.vars or []) + vs, key=varsort)) for t in d['tags']]
-        return TagSet(**d)
+                d[k] = d[k]._replace(vars=(d[k].vars or []) + list(vs))
+        d['tags'] = [t._replace(vars=(t.vars or []) + list(vs)) for t in self.tags]
+        return self._synthesised(d, vs, used)
+
+    def _make_phonetic(self, vs, used, regions):
+        '''Return a phonetic tagset based on this one: Latin script, with the
+            variants vs (in canonical order, using the given slots) and the given
+            regions. Each tag gives a form without a script and one with Latn.'''
+        d = dict([(k, getattr(self, k, None)) for k in self._allkeys])
+        def phon(t, script):
+            return t._replace(script=script, vars=(t.vars or []) + list(vs))
+        tags = []
+        for t in [self.tag, self.full] + self.tags:
+            for s in (None, "Latn"):
+                p = phon(t, s)
+                if p not in tags:
+                    tags.append(p)
+        d['tag'] = min(tags, key=lambda t: len(str(t)))     # shortest form
+        d['full'] = phon(self.full, "Latn")
+        d['tags'] = [t for t in tags if t != d['tag'] and t != d['full']]
+        d['_script'] = "Latn"
+        d['regions'] = sorted(r for r in regions if r and r != self.region)
+        if self.script != "Latn":
+            # names are about the language; local names and the suppressed
+            # script are about the native script
+            for k in ('localname', 'localnames', 'suppress'):
+                d.pop(k, None)
+            if 'latnnames' in d:
+                d['localnames'] = d.pop('latnnames')
+        return self._synthesised(d, vs, used, script=None if self.script == "Latn" else "Latn")
 
     def newFull(self, newfull):
         '''Returns a new tagset but with a different fulltag'''
         d = dict([(k, getattr(self, k, None)) for k in self._allkeys])
         if self.script is not None and newfull.script is not None:
-            d['script'] = newfull.script
+            d['_script'] = newfull.script
         d['full'] = LangTag(lang = newfull.lang or self.full.lang,
                         script = newfull.script or self.full.script,
                         region = newfull.region or self.full.region,
