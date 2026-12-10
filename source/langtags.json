@@ -101,7 +101,7 @@
     },
     {
         "api": "1.4",
-        "date": "2026-11-06",
+        "date": "2026-12-10",
         "tag": "_version"
     },
     {
@@ -726,7 +726,7 @@
     },
     {
         "full": "abg-Latn-PG",
-        "iana": [ "Abaga" ],
+        "iana": [ "Wagam", "Abaga" ],
         "iso639_3": "abg",
         "name": "Wagama",
         "names": [ "Abaga", "Vaga", "Wagaba" ],
@@ -7799,7 +7799,7 @@
     },
     {
         "full": "asw-Zxxx-AU",
-        "iana": [ "Australian Aborigines Sign Language" ],
+        "iana": [ "Australian Indigenous Sign Languages" ],
         "iso639_3": "asw",
         "name": "Australian Aboriginal Sign Language",
         "names": [ "Australian Aborigines Sign Language" ],
@@ -7940,7 +7940,7 @@
     },
     {
         "full": "ate-Latn-PG",
-        "iana": [ "Atemble" ],
+        "iana": [ "Mand", "Atemble" ],
         "iso639_3": "ate",
         "name": "Mand",
         "names": [ "Atemble", "Atemple", "Atemple-Apris" ],
@@ -27537,7 +27537,7 @@
     },
     {
         "full": "cuk-Latn-PA",
-        "iana": [ "San Blas Kuna" ],
+        "iana": [ "San Blas Kuna", "San Blas Guna" ],
         "iso639_3": "cuk",
         "localname": "Duleigaiya",
         "name": "Kuna, San Blas",
@@ -29584,7 +29584,7 @@
     },
     {
         "full": "dge-Latn-PG",
-        "iana": [ "Degenan" ],
+        "iana": [ "Degenang", "Degenan" ],
         "iso639_3": "dge",
         "name": "Degenang",
         "names": [ "Degenan", "Dingana" ],
@@ -38722,6 +38722,18 @@
         "tag": "fj",
         "tags": [ "fj-FJ", "fj-Latn" ],
         "windows": "fj"
+    },
+    {
+        "full": "fjs-Zxxx-FJ",
+        "iso639_3": "fjs",
+        "name": "",
+        "nophonvars": true,
+        "region": "FJ",
+        "regionname": "Fiji",
+        "script": "Zxxx",
+        "sldr": false,
+        "tag": "fjs",
+        "windows": "fjs-Zxxx"
     },
     {
         "full": "fkk-Latn-NG",
@@ -53083,7 +53095,7 @@
     {
         "contains": [ "ike", "ikt" ],
         "full": "iu-Cans-CA",
-        "iana": [ "Inuktitut" ],
+        "iana": [ "Inuktitut", "Canadian Inuktut" ],
         "iso639_3": "iku",
         "iso639_3extra": [ "ike" ],
         "latnnames": [ "Inuktitut" ],
@@ -62928,7 +62940,7 @@
     },
     {
         "full": "koz-Latn-PG",
-        "iana": [ "Korak" ],
+        "iana": [ "Amako", "Korak" ],
         "iso639_3": "koz",
         "localname": "Amako",
         "localnames": [ "Amako" ],
@@ -72122,7 +72134,7 @@
     },
     {
         "full": "lnm-Latn-PG",
-        "iana": [ "Langam" ],
+        "iana": [ "Pondi", "Langam" ],
         "iso639_3": "lnm",
         "name": "Pondi",
         "names": [ "Langam", "Mwa" ],
@@ -77748,7 +77760,7 @@
     },
     {
         "full": "mgt-Latn-PG",
-        "iana": [ "Mongol" ],
+        "iana": [ "Mwakai", "Mongol (Papua New Guinea)" ],
         "iso639_3": "mgt",
         "name": "Mwakai",
         "names": [ "Mongol", "Mwa" ],
@@ -86228,7 +86240,7 @@
     },
     {
         "full": "nan-Hans-CN",
-        "iana": [ "Min Nan Chinese" ],
+        "iana": [ "Min Nan Chinese", "Taigi", "Taiwanese" ],
         "iso639_3": "nan",
         "macrolang": "zh",
         "name": "Chinese, Min Nan",
@@ -101905,7 +101917,7 @@
     },
     {
         "full": "ppe-Latn-PG",
-        "iana": [ "Papi" ],
+        "iana": [ "Baiyamo", "Papi" ],
         "iso639_3": "ppe",
         "name": "Baiyamo",
         "names": [ "Baiyamono", "Paiyamo", "Papi", "Paupe", "Yubaiyamin" ],
@@ -101935,7 +101947,7 @@
     },
     {
         "full": "ppk-Latn-ID",
-        "iana": [ "Uma" ],
+        "iana": [ "Uma (Indonesia)" ],
         "iso639_3": "ppk",
         "localnames": [ "Uma", "Basa Uma" ],
         "name": "Uma",
@@ -101951,7 +101963,7 @@
     },
     {
         "full": "ppl-Latn-SV",
-        "iana": [ "Pipil", "Nicarao" ],
+        "iana": [ "Central American Nawat", "Nicarao", "Pipil" ],
         "iso639_3": "ppl",
         "localnames": [ "Nahuat" ],
         "name": "Nahuat",
@@ -107217,7 +107229,7 @@
     },
     {
         "full": "roe-Latn-PG",
-        "iana": [ "Ronji" ],
+        "iana": [ "Uma (Papua New Guinea)", "Ronji" ],
         "iso639_3": "roe",
         "name": "Uma",
         "names": [ "Gali", "Roinji", "Ronji" ],
@@ -110860,7 +110872,7 @@
     },
     {
         "full": "seo-Latn-PG",
-        "iana": [ "Suarmin" ],
+        "iana": [ "Asaba", "Suarmin" ],
         "iso639_3": "seo",
         "name": "Asaba",
         "names": [ "Akiapmin", "Asabano", "Duranmin", "Suarmin", "Sugamin" ],
@@ -116640,7 +116652,7 @@
     },
     {
         "full": "ssj-Latn-PG",
-        "iana": [ "Sausi" ],
+        "iana": [ "Wia", "Sausi" ],
         "iso639_3": "ssj",
         "localnames": [ "Wia", "Witi" ],
         "name": "Wia",
@@ -130012,7 +130024,7 @@
     },
     {
         "full": "ulw-Latn-NI",
-        "iana": [ "Ulwa" ],
+        "iana": [ "Ulwa (Nicaragua)" ],
         "iso639_3": "ulw",
         "name": "Ulwa",
         "names": [ "Sumu", "Ulúa", "Woolwa" ],
@@ -130801,7 +130813,7 @@
     },
     {
         "full": "urg-Latn-PG",
-        "iana": [ "Urigina" ],
+        "iana": [ "Kobuka", "Urigina" ],
         "iso639_3": "urg",
         "localnames": [ "Wakoro", "Kobuka" ],
         "name": "Kobuka",
@@ -138220,7 +138232,6 @@
         "sldr": false,
         "tag": "xet",
         "tags": [ "xet-BR", "xet-Latn" ],
-        "unwritten": true,
         "windows": "xet-Latn"
     },
     {
@@ -138687,6 +138698,20 @@
         "tags": [ "xiv-Inds", "xiv-XX" ],
         "unwritten": true,
         "windows": "xiv-Inds"
+    },
+    {
+        "full": "xiw-Latn-GA",
+        "iana": [ "Shiwa" ],
+        "iso639_3": "xiw",
+        "name": "Shiwa",
+        "region": "GA",
+        "regionname": "Gabon",
+        "script": "Latn",
+        "sldr": false,
+        "tag": "xiw",
+        "tags": [ "xiw-GA", "xiw-Latn" ],
+        "unwritten": true,
+        "windows": "xiw-Latn"
     },
     {
         "full": "xiy-Latn-BR",
@@ -143172,7 +143197,7 @@
     },
     {
         "full": "yev-Latn-PG",
-        "iana": [ "Yapunda" ],
+        "iana": [ "Yeri", "Yapunda" ],
         "iso639_3": "yev",
         "name": "Yeri",
         "names": [ "Reiwo", "Yapunda", "wigal Yeri" ],
@@ -143248,7 +143273,7 @@
     },
     {
         "full": "ygm-Latn-PG",
-        "iana": [ "Yagomi" ],
+        "iana": [ "Tanda", "Yagomi" ],
         "iso639_3": "ygm",
         "name": "Tandɨ",
         "names": [ "Tanda", "Yagomi" ],
@@ -143925,7 +143950,7 @@
     },
     {
         "full": "yla-Latn-PG",
-        "iana": [ "Yaul" ],
+        "iana": [ "Ulwa (Papua New Guinea)", "Yaul" ],
         "iso639_3": "yla",
         "name": "Ulwa",
         "names": [ "Yaul" ],
@@ -143957,7 +143982,7 @@
     },
     {
         "full": "yle-Latn-PG",
-        "iana": [ "Yele" ],
+        "iana": [ "Yeli Dnye", "Rossel", "Yele", "Yeletnye" ],
         "iso639_3": "yle",
         "localname": "Yélî Dnye",
         "localnames": [ "Yélî Dnye" ],
@@ -148582,6 +148607,22 @@
         "tag": "zom",
         "tags": [ "yos", "yos-IN", "yos-Latn", "yos-Latn-IN", "zom-IN", "zom-Latn" ],
         "windows": "zom-Latn"
+    },
+    {
+        "full": "zom-Zzzz-IN-x-zou",
+        "iana": [ "Zou" ],
+        "iso639_3": "zom",
+        "iso639_3extra": [ "yos" ],
+        "name": "Zou",
+        "names": [ "Jou", "Yo", "Yos", "Zo", "Zohâm", "Zokam", "Zome", "Zou Chin", "Zoukam" ],
+        "region": "IN",
+        "regionname": "India",
+        "regions": [ "MM" ],
+        "script": "Zzzz",
+        "sldr": false,
+        "tag": "zom-Zzzz-x-zou",
+        "tags": [ "zom-IN-x-zou" ],
+        "windows": "zom-Zzzz-x-zou"
     },
     {
         "full": "zoo-Latn-MX",
