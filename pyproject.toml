@@ -18,6 +18,7 @@ classifiers = [
    ]
 requires-python = ">=3.8"
 dependencies = [
+    "sldr@git+https://github.com/silnrsi/sldrtools",
     "ucdinfo",
     "prompt_toolkit",
     "jsonschema"

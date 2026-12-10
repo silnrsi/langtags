@@ -1,12 +1,6 @@
-SLDR = "../sldr/sldr"
-FLATDIR = "../sldr/flat"
 RESULTS = pub
 SOURCE = source
-LTDB = bin/ltdb2alltags
-LTROLV = bin/addrolv
-LTRFBACK = bin/addfallbacks
 NAME = langtags
-LTDBOPTS = -H 1
 
 .PHONY : all build test history
 
