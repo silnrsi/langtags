@@ -13908,7 +13908,6 @@
         "sldr": false,
         "tag": "bjb",
         "tags": [ "bjb-AU", "bjb-Latn" ],
-        "unwritten": true,
         "windows": "bjb-Latn"
     },
     {
@@ -30001,7 +30000,6 @@
         "sldr": false,
         "tag": "dhu",
         "tags": [ "dhu-AU", "dhu-Latn" ],
-        "unwritten": true,
         "windows": "dhu-Latn"
     },
     {
@@ -31948,7 +31946,6 @@
         "sldr": false,
         "tag": "drl",
         "tags": [ "bjd", "bjd-AU", "bjd-Latn", "bjd-Latn-AU", "drl-AU", "drl-Latn" ],
-        "unwritten": true,
         "windows": "drl-Latn"
     },
     {
